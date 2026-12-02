@@ -1,9 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import JsBarcode from "jsbarcode";
 import { normalizeWhatsApp } from "@/lib/validations/patient";
 import { todayInJakarta } from "@/lib/date";
+import { patientAccessSchema } from "@/lib/validations/patient-access";
+import { AppInfoModal } from "@/app/_components/app-info-modal";
 
 type Step = 1 | 2 | 3;
 
@@ -128,16 +131,30 @@ function validateStep1(form: FormData): FormErrors {
 function Header() {
   return (
     <header className="border-b border-slate-200 bg-white print:hidden">
-      <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-4 sm:px-6">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 text-white">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-          </svg>
-        </div>
-        <div className="leading-tight">
-          <p className="text-lg font-bold text-slate-900">Klinik Sehat</p>
-          <p className="text-xs text-slate-500">Layanan kesehatan, lebih mudah</p>
-        </div>
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
+        <Link href="/" className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 text-white">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div className="leading-tight">
+            <p className="text-lg font-bold text-slate-900">Klinik Sehat</p>
+            <p className="text-xs text-slate-500">Layanan kesehatan, lebih mudah</p>
+          </div>
+        </Link>
+        <nav aria-label="Menu navigasi" className="flex flex-wrap items-center gap-1 sm:gap-2 text-sm font-semibold">
+          <Link href="/sunat" className="rounded-lg px-3 py-1.5 text-slate-700 hover:bg-slate-100">
+            Layanan Sunat
+          </Link>
+          <Link href="/status" className="rounded-lg px-3 py-1.5 text-slate-700 hover:bg-slate-100">
+            Status antrean
+          </Link>
+          <Link href="/riwayat" className="rounded-lg px-3 py-1.5 text-slate-700 hover:bg-slate-100">
+            Riwayat
+          </Link>
+          <AppInfoModal />
+        </nav>
       </div>
     </header>
   );
@@ -530,6 +547,8 @@ export default function HomePage() {
   const [step, setStep] = useState<Step>(1);
   const [form, setForm] = useState<FormData>(INITIAL_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
+  const [prefilling, setPrefilling] = useState(false);
+  const [prefillNote, setPrefillNote] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   const [services, setServices] = useState<Service[]>([]);
   const [loadingServices, setLoadingServices] = useState(true);
@@ -659,11 +678,67 @@ export default function HomePage() {
     // Hapus pesan error kolom ini begitu pasien mulai memperbaikinya
     setErrors((prev) => ({ ...prev, [name]: undefined }));
 
+    // Nomor atau tanggal lahir berubah: catatan "data ditemukan" tidak berlaku lagi
+    if (name === "whatsapp" || name === "birth_date") setPrefillNote(null);
+
     // Ganti layanan berarti jadwalnya berbeda, jadi pilihan tanggal diulang
     if (name === "service_id") {
       setSelectedDate("");
       setSelectedSlotId("");
       setMonthIdx(null);
+    }
+  }
+
+  // Pasien lama: nama dan jenis kelamin diisi dari data tersimpan.
+  // Dibuktikan dengan nomor WhatsApp dan tanggal lahir yang cocok.
+  async function handlePrefill() {
+    setPrefillNote(null);
+
+    const parsed = patientAccessSchema.safeParse({
+      whatsapp: form.whatsapp,
+      birth_date: form.birth_date,
+    });
+
+    if (!parsed.success) {
+      setPrefillNote({
+        kind: "error",
+        text: "Isi nomor WhatsApp dan tanggal lahir yang valid terlebih dahulu.",
+      });
+      return;
+    }
+
+    setPrefilling(true);
+
+    try {
+      const response = await fetch("/api/patient/history", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed.data),
+      });
+      const result = await response.json();
+
+      if (!response.ok) {
+        setPrefillNote({ kind: "error", text: result.message || "Data belum dapat dimuat." });
+        return;
+      }
+
+      setForm((prev) => ({
+        ...prev,
+        full_name: result.patient.full_name,
+        gender: result.patient.gender,
+      }));
+      setErrors((prev) => ({ ...prev, full_name: undefined, gender: undefined }));
+      setPrefillNote({
+        kind: "ok",
+        text: "Data ditemukan dan diisi otomatis. Ubah bila ada yang berubah, data tersimpan akan diperbarui saat Anda mendaftar.",
+      });
+    } catch {
+      setPrefillNote({
+        kind: "error",
+        text: "Tidak dapat terhubung ke server. Periksa koneksi Anda.",
+      });
+    } finally {
+      setPrefilling(false);
     }
   }
 
@@ -711,6 +786,20 @@ export default function HomePage() {
         return;
       }
 
+      // Titipkan data untuk halaman /status supaya pasien tidak mengetik ulang.
+      // Disimpan di sessionStorage (hanya tab ini) dan dihapus begitu dibaca.
+      try {
+        sessionStorage.setItem(
+          "klinik-status-prefill",
+          JSON.stringify({
+            registration_number: result.appointment.registration_number,
+            whatsapp: form.whatsapp,
+          })
+        );
+      } catch {
+        // Penyimpanan browser tidak tersedia: pasien tetap bisa mengisi manual
+      }
+
       setAppointment(result.appointment);
       setStep(3);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -723,6 +812,7 @@ export default function HomePage() {
 
   // Mulai pendaftaran baru dari awal
   function handleReset() {
+    setPrefillNote(null);
     setForm(INITIAL_FORM);
     setErrors({});
     setSelectedDate("");
@@ -853,6 +943,31 @@ export default function HomePage() {
                       style={invalid("whatsapp")}
                     />
                   </Field>
+                </div>
+
+                <div className="mt-4 rounded-xl bg-slate-50 px-4 py-3">
+                  <p className="text-sm text-slate-600">
+                    Pernah mendaftar sebelumnya? Isi nomor WhatsApp dan tanggal lahir, lalu
+                    nama dan jenis kelamin terisi otomatis.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handlePrefill}
+                    disabled={prefilling}
+                    className="mt-2 rounded-lg border border-teal-700 bg-white px-4 py-2 text-sm font-semibold text-teal-800 hover:bg-teal-50"
+                  >
+                    {prefilling ? "Mencari data..." : "Isi otomatis dari data lama"}
+                  </button>
+                  {prefillNote && (
+                    <p
+                      role={prefillNote.kind === "error" ? "alert" : "status"}
+                      className={`mt-2 text-sm ${
+                        prefillNote.kind === "ok" ? "text-emerald-700" : "text-red-600"
+                      }`}
+                    >
+                      {prefillNote.text}
+                    </p>
+                  )}
                 </div>
 
                 <h3 className="mt-8 text-base font-bold text-slate-900">
@@ -1064,20 +1179,26 @@ export default function HomePage() {
                   petugas saat tiba di klinik.
                 </p>
 
-                <div className="mt-6 flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
-                  <button
-                    type="button"
-                    onClick={handleReset}
-                    className="rounded-xl border border-slate-300 bg-white px-6 py-3 font-semibold text-slate-800 hover:bg-slate-50"
+                <div className="mt-6 flex flex-col gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:flex-wrap sm:items-center">
+                  <Link
+                    href="/status"
+                    className="rounded-xl bg-teal-700 px-6 py-3 text-center font-semibold text-white hover:bg-teal-800"
                   >
-                    Daftar kunjungan lain
-                  </button>
+                    Pantau status antrean →
+                  </Link>
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="rounded-xl bg-teal-700 px-6 py-3 font-semibold text-white hover:bg-teal-800"
+                    className="rounded-xl border border-slate-300 bg-white px-6 py-3 font-semibold text-slate-800 hover:bg-slate-50"
                   >
                     Unduh bukti pendaftaran ↓
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleReset}
+                    className="rounded-xl border border-slate-300 bg-white px-6 py-3 font-semibold text-slate-800 hover:bg-slate-50 sm:ml-auto"
+                  >
+                    Daftar kunjungan lain
                   </button>
                 </div>
               </div>
