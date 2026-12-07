@@ -58,11 +58,11 @@ export default function PetugasJadwalPage() {
       setLoading(true);
       try {
         const [resServices, resSlots] = await Promise.all([
-          fetch("/api/services?all=true"),
+          fetch("/api/services?all=true", { cache: "no-store" }),
           fetch("/api/staff/slots?manage=true", { cache: "no-store" }),
         ]);
 
-        if (resSlots.status === 401) {
+        if (resSlots.status === 401 || resServices.status === 401) {
           router.replace("/petugas/login");
           return;
         }
@@ -196,6 +196,11 @@ export default function PetugasJadwalPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ slot_id: slotId, is_active: !currentStatus }),
       });
+
+      if (response.status === 401) {
+        router.replace("/petugas/login");
+        return;
+      }
 
       if (response.ok) {
         setReloadKey((prev) => prev + 1);

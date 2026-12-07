@@ -25,6 +25,7 @@ function formatBirthDate(iso: string): string {
 
 export default function PetugasPendaftaranPage() {
   const router = useRouter();
+  const [authChecked, setAuthChecked] = useState(false);
 
   // 1. Cari pasien
   const [whatsapp, setWhatsapp] = useState("");
@@ -49,8 +50,15 @@ export default function PetugasPendaftaranPage() {
   useEffect(() => {
     let cancelled = false;
 
-    async function loadServices() {
+    async function init() {
       try {
+        const meRes = await fetch("/api/staff/me", { cache: "no-store" });
+        if (meRes.status === 401 || !meRes.ok) {
+          router.replace("/petugas/login");
+          return;
+        }
+        if (!cancelled) setAuthChecked(true);
+
         const response = await fetch("/api/services");
         const data = await response.json();
         if (response.ok && !cancelled) setServices(data.services ?? []);
@@ -59,12 +67,12 @@ export default function PetugasPendaftaranPage() {
       }
     }
 
-    loadServices();
+    init();
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [router]);
 
   // Ambil sesi hari ini setiap kali layanan dipilih
   useEffect(() => {
@@ -266,6 +274,14 @@ export default function PetugasPendaftaranPage() {
   }
 
   const card = "rounded-2xl border border-slate-200 bg-white p-6 shadow-sm";
+
+  if (!authChecked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+        Memeriksa sesi petugas...
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 print:min-h-0 print:bg-white">

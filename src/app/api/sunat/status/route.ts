@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sunatStatusSchema } from "@/lib/validations/sunat";
+import { sunatStatusAccess } from "@/lib/rate-limit";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -25,6 +26,14 @@ export async function POST(request: Request) {
     }
 
     const { booking_number, guardian_whatsapp } = parsed.data;
+
+    if (sunatStatusAccess.isBlocked(request, booking_number)) {
+      return NextResponse.json(
+        { message: "Terlalu banyak percobaan. Coba lagi beberapa menit lagi." },
+        { status: 429, headers: NO_STORE }
+      );
+    }
+
     const supabase = createAdminClient();
 
     const { data, error } = await supabase.rpc("get_sunat_booking_status", {
@@ -41,11 +50,15 @@ export async function POST(request: Request) {
     }
 
     if (!data) {
+      sunatStatusAccess.recordFailure(request, booking_number);
+
       return NextResponse.json(
         { message: "Data booking tidak ditemukan. Periksa nomor booking dan nomor WhatsApp wali." },
         { status: 404, headers: NO_STORE }
       );
     }
+
+    sunatStatusAccess.recordSuccess(booking_number);
 
     return NextResponse.json({ booking: data }, { headers: NO_STORE });
   } catch (error) {

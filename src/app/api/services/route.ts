@@ -1,14 +1,22 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isStaffRequest } from "@/lib/staff-session";
 
 // Mengambil daftar layanan klinik yang aktif.
 // Secara default, layanan yang hanya dipesan lewat formulir booking (Sunat)
 // disembunyikan agar tidak tercampur di pendaftaran antrean biasa.
-// Kirim ?all=true untuk menampilkan seluruh layanan (digunakan oleh petugas).
+// Kirim ?all=true untuk menampilkan seluruh layanan (khusus petugas).
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const all = searchParams.get("all") === "true";
+
+    if (all && !isStaffRequest(request)) {
+      return NextResponse.json(
+        { message: "Akses ditolak." },
+        { status: 401, headers: { "Cache-Control": "no-store" } }
+      );
+    }
 
     const supabase = createAdminClient();
 

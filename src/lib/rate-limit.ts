@@ -42,20 +42,39 @@ export function clientIp(request: Request): string {
 }
 
 // Akses data pasien (nomor WhatsApp + tanggal lahir): tebakan tanggal lahir dibatasi
-// per nomor (5 kali salah) dan per alamat (20 kali salah), masing-masing 15 menit.
+// per kunci (5 kali salah) dan per alamat (20 kali salah), masing-masing 15 menit.
 const WINDOW_MS = 15 * 60 * 1000;
-const byWhatsapp = createAttemptLimiter(5, WINDOW_MS);
-const byIp = createAttemptLimiter(20, WINDOW_MS);
 
-export const patientAccess = {
-  isBlocked(request: Request, whatsapp: string): boolean {
-    return byWhatsapp.isBlocked(whatsapp) || byIp.isBlocked(clientIp(request));
+function createKeyedAccessLimiter(maxPerKey = 5, maxPerIp = 20) {
+  const byKey = createAttemptLimiter(maxPerKey, WINDOW_MS);
+  const byIp = createAttemptLimiter(maxPerIp, WINDOW_MS);
+
+  return {
+    isBlocked(request: Request, key: string): boolean {
+      return byKey.isBlocked(key) || byIp.isBlocked(clientIp(request));
+    },
+    recordFailure(request: Request, key: string): void {
+      byKey.recordFailure(key);
+      byIp.recordFailure(clientIp(request));
+    },
+    recordSuccess(key: string): void {
+      byKey.reset(key);
+    },
+  };
+}
+
+export const patientAccess = createKeyedAccessLimiter(5, 20);
+export const queueStatusAccess = createKeyedAccessLimiter(5, 20);
+export const sunatStatusAccess = createKeyedAccessLimiter(5, 20);
+
+// Pembatas pengiriman pendaftaran/booking publik per IP (maksimal 10 kali per 15 menit)
+const bookingByIp = createAttemptLimiter(10, WINDOW_MS);
+
+export const bookingSubmitAccess = {
+  isBlocked(request: Request): boolean {
+    return bookingByIp.isBlocked(clientIp(request));
   },
-  recordFailure(request: Request, whatsapp: string): void {
-    byWhatsapp.recordFailure(whatsapp);
-    byIp.recordFailure(clientIp(request));
-  },
-  recordSuccess(whatsapp: string): void {
-    byWhatsapp.reset(whatsapp);
+  recordAttempt(request: Request): void {
+    bookingByIp.recordFailure(clientIp(request));
   },
 };

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { queueStatusSchema } from "@/lib/validations/queue-status";
 import { mapQueueStatus, QUEUE_STATUS_LABEL } from "@/lib/queue-status";
+import { queueStatusAccess } from "@/lib/rate-limit";
 
 // Status antrean selalu berubah, jangan pernah disimpan di cache
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -30,11 +31,20 @@ export async function POST(request: Request) {
       );
     }
 
+    const { registration_number, whatsapp } = parsed.data;
+
+    if (queueStatusAccess.isBlocked(request, registration_number)) {
+      return NextResponse.json(
+        { message: "Terlalu banyak percobaan. Coba lagi beberapa menit lagi." },
+        { status: 429, headers: NO_STORE }
+      );
+    }
+
     const supabase = createAdminClient();
 
     const { data, error } = await supabase.rpc("get_queue_status", {
-      p_registration_number: parsed.data.registration_number,
-      p_whatsapp: parsed.data.whatsapp,
+      p_registration_number: registration_number,
+      p_whatsapp: whatsapp,
     });
 
     if (error) {
@@ -49,6 +59,8 @@ export async function POST(request: Request) {
     // Pesan yang sama untuk "nomor salah" dan "WhatsApp salah",
     // supaya orang tidak bisa menebak mana yang benar.
     if (!data) {
+      queueStatusAccess.recordFailure(request, registration_number);
+
       return NextResponse.json(
         {
           message:
@@ -57,6 +69,8 @@ export async function POST(request: Request) {
         { status: 404, headers: NO_STORE }
       );
     }
+
+    queueStatusAccess.recordSuccess(registration_number);
 
     const code = mapQueueStatus(data.status);
 

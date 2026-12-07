@@ -36,7 +36,7 @@ export const sunatBookingSchema = z
 
 export const sunatStatusSchema = z
   .object({
-    booking_number: z.string().trim().min(1, "Nomor booking wajib diisi."),
+    booking_number: z.string().trim().toUpperCase().min(1, "Nomor booking wajib diisi."),
     guardian_whatsapp: whatsappField,
   })
   .transform((data) => ({

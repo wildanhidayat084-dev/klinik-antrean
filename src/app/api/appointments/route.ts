@@ -1,9 +1,16 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { appointmentSchema } from "@/lib/validations/appointment";
+import { bookingSubmitAccess } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   try {
+    if (bookingSubmitAccess.isBlocked(request)) {
+      return NextResponse.json(
+        { message: "Terlalu banyak permintaan pendaftaran. Coba lagi beberapa menit lagi." },
+        { status: 429 }
+      );
+    }
     let body: unknown;
     try {
       body = await request.json();
@@ -27,6 +34,7 @@ export async function POST(request: Request) {
     }
 
     const input = parsed.data;
+    bookingSubmitAccess.recordAttempt(request);
     const supabase = createAdminClient();
 
     const { data, error } = await supabase.rpc("create_appointment", {
@@ -43,6 +51,13 @@ export async function POST(request: Request) {
         return NextResponse.json(
           { message: "Sesi ini sudah penuh. Silakan pilih sesi lain." },
           { status: 409 }
+        );
+      }
+
+      if (error.message.includes("USE_BOOKING_FORM")) {
+        return NextResponse.json(
+          { message: "Layanan ini harus didaftarkan melalui formulir booking khusus." },
+          { status: 400 }
         );
       }
 

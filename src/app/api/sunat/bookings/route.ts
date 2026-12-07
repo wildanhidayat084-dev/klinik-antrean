@@ -1,9 +1,16 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sunatBookingSchema } from "@/lib/validations/sunat";
+import { bookingSubmitAccess } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   try {
+    if (bookingSubmitAccess.isBlocked(request)) {
+      return NextResponse.json(
+        { message: "Terlalu banyak permintaan booking. Coba lagi beberapa menit lagi." },
+        { status: 429 }
+      );
+    }
     let body: unknown;
     try {
       body = await request.json();
@@ -23,6 +30,7 @@ export async function POST(request: Request) {
     }
 
     const input = parsed.data;
+    bookingSubmitAccess.recordAttempt(request);
     const supabase = createAdminClient();
 
     const { data, error } = await supabase.rpc("create_sunat_booking", {

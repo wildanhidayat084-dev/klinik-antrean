@@ -1,10 +1,20 @@
 
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isStaffRequest } from "@/lib/staff-session";
 import { patientSchema } from "@/lib/validations/patient";
+
+const NO_STORE = { "Cache-Control": "no-store" };
 
 export async function POST(request: Request) {
   try {
+    if (!isStaffRequest(request)) {
+      return NextResponse.json(
+        { message: "Sesi petugas berakhir. Silakan login kembali." },
+        { status: 401, headers: NO_STORE }
+      );
+    }
+
     const body: unknown = await request.json();
     const parsed = patientSchema.safeParse(body);
 

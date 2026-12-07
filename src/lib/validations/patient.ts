@@ -1,4 +1,5 @@
 ﻿import { z } from "zod";
+import { todayInJakarta } from "@/lib/date";
 
 export function normalizeWhatsApp(input: string): string {
   let phone = input.trim().replace(/[\s().-]/g, "");
@@ -30,7 +31,7 @@ export const patientSchema = z
       .iso
       .date("Tanggal lahir tidak valid.")
       .refine(
-        (date) => date <= new Date().toISOString().slice(0, 10),
+        (date) => date <= todayInJakarta(),
         "Tanggal lahir tidak boleh di masa depan."
       ),
 
